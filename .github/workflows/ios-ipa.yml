@@ -1,0 +1,84 @@
+# Build file IPA CHƯA KÝ cho iPad. SideStore/iloader sẽ ký bằng Apple ID khi cài.
+# Không cần secret hay tài khoản Apple Developer.
+name: iOS IPA (unsigned)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ipad-build]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-ipa-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      EXPO_PUBLIC_API_BASE_URL: https://pharmacy-record.onrender.com/api
+      EXPO_PUBLIC_USE_RN_FETCH: '1'
+      EXPO_NO_TELEMETRY: '1'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build shared package
+        run: pnpm --filter @pharmacy-records/shared build
+
+      - name: Generate iOS project
+        working-directory: apps/mobile
+        run: pnpm exec expo prebuild --platform ios --no-install
+
+      - name: Install CocoaPods
+        working-directory: apps/mobile/ios
+        run: pod install
+
+      - name: Build app without signing
+        working-directory: apps/mobile/ios
+        run: |
+          set -euo pipefail
+          workspace=$(ls -d *.xcworkspace)
+          xcodebuild \
+            -workspace "$workspace" \
+            -scheme "${workspace%.xcworkspace}" \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Package IPA
+        working-directory: apps/mobile/ios
+        run: |
+          set -euo pipefail
+          app=$(ls -d build/Build/Products/Release-iphoneos/*.app)
+          test -f "$app/main.jsbundle"
+          plutil -extract MinimumOSVersion raw "$app/Info.plist"
+          mkdir Payload
+          cp -R "$app" Payload/
+          zip -qry pharmacy-records.ipa Payload
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pharmacy-records-ipa
+          path: apps/mobile/ios/pharmacy-records.ipa
+          if-no-files-found: error
+          retention-days: 14
