@@ -16,8 +16,8 @@ concurrency:
 
 jobs:
   build:
-    runs-on: macos-26
-    timeout-minutes: 60
+    runs-on: macos-26-intel
+    timeout-minutes: 90
     env:
       EXPO_PUBLIC_API_BASE_URL: https://pharmacy-record.onrender.com/api
       EXPO_PUBLIC_USE_RN_FETCH: '1'
